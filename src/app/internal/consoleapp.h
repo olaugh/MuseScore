@@ -49,6 +49,7 @@
 #include "importexport/videoexport/ivideoexportconfiguration.h"
 #include "importexport/guitarpro/iguitarproconfiguration.h"
 #include "importexport/musicxml/imusicxmlconfiguration.h"
+#include "audio/main/istartaudiocontroller.h"
 
 namespace mu::app {
 class MuseScoreConsoleApp : public muse::ConsoleApplication
@@ -63,6 +64,7 @@ class MuseScoreConsoleApp : public muse::ConsoleApplication
     muse::GlobalInject<iex::guitarpro::IGuitarProConfiguration> guitarProConfiguration;
     muse::GlobalInject<iex::musicxml::IMusicXmlConfiguration> musicXmlConfiguration;
     muse::GlobalInject<engraving::IDiagnosticDrawProvider> diagnosticDrawProvider;
+    muse::GlobalInject<muse::audio::IStartAudioController> startAudioController;
 
 public:
     MuseScoreConsoleApp(const std::shared_ptr<MuseScoreCmdOptions>& options);

@@ -36,8 +36,12 @@
 #include "engraving/dom/barline.h"
 #include "engraving/dom/image.h"
 #include "engraving/dom/imageStore.h"
+#include "engraving/dom/measure.h"
+#include "engraving/dom/measurebase.h"
 #include "engraving/dom/mscore.h"
+#include "engraving/dom/page.h"
 #include "engraving/dom/stafflines.h"
+#include "engraving/dom/system.h"
 
 #include "modularity/ioc.h"
 #include "global/iapplication.h"
@@ -251,6 +255,8 @@ protected:
     size_t _omrRenderIndex = 0;
     qreal _omrCoordinateOffsetX = 0.0;
     qreal _omrCoordinateOffsetY = 0.0;
+    QRectF _omrSourcePageRect;
+    QRectF _omrExportedPageRect;
 
     void writeImage(const QRectF& r, const QByteArray& imageData, const QString& mimeFormat);
 
@@ -359,6 +365,12 @@ public:
         _omrCoordinateOffsetX = x;
         _omrCoordinateOffsetY = y;
     }
+    void setOmrPageRects(const QRectF& source, const QRectF& exported)
+    {
+        _omrSourcePageRect = source;
+        _omrExportedPageRect = exported;
+    }
+    void addOmrSystem(const mu::engraving::System* system, size_t pageSystemIndex, size_t scoreSystemIndex);
 
     void updateState(const QPaintEngineState& state) override;
     void popGroup();
@@ -1068,6 +1080,18 @@ void SvgGenerator::setOmrCoordinateOffset(qreal x, qreal y)
     static_cast<SvgPaintEngine*>(paintEngine())->setOmrCoordinateOffset(x, y);
 }
 
+void SvgGenerator::setOmrPageRects(qreal sourceX, qreal sourceY, qreal sourceWidth, qreal sourceHeight,
+                                   qreal exportedX, qreal exportedY, qreal exportedWidth, qreal exportedHeight)
+{
+    static_cast<SvgPaintEngine*>(paintEngine())->setOmrPageRects(
+        QRectF(sourceX, sourceY, sourceWidth, sourceHeight), QRectF(exportedX, exportedY, exportedWidth, exportedHeight));
+}
+
+void SvgGenerator::addOmrSystem(const mu::engraving::System* system, size_t pageSystemIndex, size_t scoreSystemIndex)
+{
+    static_cast<SvgPaintEngine*>(paintEngine())->addOmrSystem(system, pageSystemIndex, scoreSystemIndex);
+}
+
 void SvgGenerator::setReplaceClipPathWithMask(bool v)
 {
     static_cast<SvgPaintEngine*>(paintEngine())->setReplaceClipPathWithMask(v);
@@ -1130,8 +1154,13 @@ bool SvgPaintEngine::begin(QPaintDevice*)
     if (_omrLabelsEnabled) {
         stream() << "<metadata id=\"musescore-omr-labels\""
                  << " data-schema=\"org.musescore.omr.svg-labels\""
-                 << " data-version=\"0.1\""
-                 << " data-page-index=\"" << _omrPageIndex << "\"/>" << Qt::endl;
+                 << " data-version=\"0.2\""
+                 << " data-page-index=\"" << _omrPageIndex << "\""
+                 << " data-source-page-bbox=\"" << _omrSourcePageRect.x() << SVG_SPACE << _omrSourcePageRect.y()
+                 << SVG_SPACE << _omrSourcePageRect.width() << SVG_SPACE << _omrSourcePageRect.height() << "\""
+                 << " data-exported-page-bbox=\"" << _omrExportedPageRect.x() << SVG_SPACE << _omrExportedPageRect.y()
+                 << SVG_SPACE << _omrExportedPageRect.width() << SVG_SPACE << _omrExportedPageRect.height() << "\"/>"
+                 << Qt::endl;
     }
     return true;
 }
@@ -1178,6 +1207,10 @@ void SvgPaintEngine::setElement(const mu::engraving::EngravingItem* element)
     const QString typeName = QString::fromUtf8(_element->typeName()).toHtmlEscaped();
     auto bbox = _element->pageBoundingRect();
     bbox.translate(_omrCoordinateOffsetX, _omrCoordinateOffsetY);
+    auto collisionShape = _element->shape();
+    collisionShape.translate(_element->pagePos());
+    collisionShape.translate(mu::engraving::PointF(_omrCoordinateOffsetX, _omrCoordinateOffsetY));
+    const auto collisionBBox = collisionShape.bbox();
     const QString renderId = QString("mscore-p%1-r%2")
                              .arg(static_cast<qulonglong>(_omrPageIndex))
                              .arg(static_cast<qulonglong>(_omrRenderIndex++));
@@ -1190,7 +1223,40 @@ void SvgPaintEngine::setElement(const mu::engraving::EngravingItem* element)
              << " data-omr-subtype=\"" << _element->subtype() << "\""
              << " data-omr-tick=\"" << _element->tick().ticks() << "\""
              << " data-omr-bbox=\"" << bbox.x() << SVG_SPACE << bbox.y() << SVG_SPACE
-             << bbox.width() << SVG_SPACE << bbox.height() << "\"";
+             << bbox.width() << SVG_SPACE << bbox.height() << "\""
+             << " data-omr-collision-bbox=\"" << collisionBBox.x() << SVG_SPACE << collisionBBox.y() << SVG_SPACE
+             << collisionBBox.width() << SVG_SPACE << collisionBBox.height() << "\""
+             << " data-omr-collision-shape=\"";
+
+    bool firstShapeRect = true;
+    for (const mu::engraving::ShapeElement& rect : collisionShape.elements()) {
+        if (!firstShapeRect) {
+            stream() << ";";
+        }
+        firstShapeRect = false;
+        stream() << rect.x() << SVG_COMMA << rect.y() << SVG_COMMA << rect.width() << SVG_COMMA << rect.height()
+                 << SVG_COMMA << (rect.ignoreForLayout() ? 1 : 0);
+    }
+    stream() << "\"";
+
+    const mu::engraving::EngravingObject* ancestor = _element;
+    while (ancestor && !ancestor->isSystem()) {
+        ancestor = ancestor->parent();
+    }
+    if (ancestor) {
+        const mu::engraving::System* system = mu::engraving::toSystem(ancestor);
+        const auto& pageSystems = system->page()->systems();
+        const auto systemIt = std::find(pageSystems.cbegin(), pageSystems.cend(), system);
+        stream() << " data-omr-system=\"" << std::distance(pageSystems.cbegin(), systemIt) << "\"";
+    }
+
+    ancestor = _element;
+    while (ancestor && !ancestor->isMeasureBase()) {
+        ancestor = ancestor->parent();
+    }
+    if (ancestor && ancestor->isMeasure()) {
+        stream() << " data-omr-measure=\"" << mu::engraving::toMeasureBase(ancestor)->measureIndex() << "\"";
+    }
 
     if (_element->hasStaff()) {
         stream() << " data-omr-staff=\"" << _element->staffIdx() << "\""
@@ -1233,6 +1299,53 @@ void SvgPaintEngine::setElement(const mu::engraving::EngravingItem* element)
 
     stream() << ">" << Qt::endl;
     _omrGroupOpen = true;
+}
+
+void SvgPaintEngine::addOmrSystem(const mu::engraving::System* system, size_t pageSystemIndex, size_t scoreSystemIndex)
+{
+    if (!_omrLabelsEnabled || !system) {
+        return;
+    }
+
+    auto systemRect = system->pageBoundingRect();
+    systemRect.translate(_omrCoordinateOffsetX, _omrCoordinateOffsetY);
+    const auto position = system->pagePos();
+    const mu::engraving::Measure* firstMeasure = system->firstMeasure();
+    const mu::engraving::Measure* lastMeasure = system->lastMeasure();
+    const qreal fullY = position.y() - system->minTop() + _omrCoordinateOffsetY;
+    const qreal fullHeight = system->height() + system->minTop() + system->minBottom();
+
+    stream() << "<g id=\"mscore-p" << _omrPageIndex << "-system-" << pageSystemIndex << "\""
+             << " class=\"mscore-omr-system\""
+             << " data-omr-page=\"" << _omrPageIndex << "\""
+             << " data-omr-page-system-index=\"" << pageSystemIndex << "\""
+             << " data-omr-score-system-index=\"" << scoreSystemIndex << "\""
+             << " data-omr-bbox=\"" << systemRect.x() << SVG_SPACE << systemRect.y() << SVG_SPACE
+             << systemRect.width() << SVG_SPACE << systemRect.height() << "\""
+             << " data-omr-full-bbox=\"" << position.x() + _omrCoordinateOffsetX << SVG_SPACE << fullY << SVG_SPACE
+             << system->width() << SVG_SPACE << fullHeight << "\"";
+    if (firstMeasure && lastMeasure) {
+        stream() << " data-omr-start-tick=\"" << firstMeasure->tick().ticks() << "\""
+                 << " data-omr-end-tick=\"" << system->endTick().ticks() << "\""
+                 << " data-omr-first-measure=\"" << firstMeasure->measureIndex() << "\""
+                 << " data-omr-last-measure=\"" << lastMeasure->measureIndex() << "\"";
+    }
+    stream() << " data-omr-staves=\"";
+
+    bool firstStaff = true;
+    for (size_t staffIndex = 0; staffIndex < system->staves().size(); ++staffIndex) {
+        const mu::engraving::SysStaff* staff = system->staff(staffIndex);
+        if (!firstStaff) {
+            stream() << ";";
+        }
+        firstStaff = false;
+        const auto& staffRect = staff->bbox();
+        stream() << staffIndex << SVG_COMMA << (staff->show() ? 1 : 0) << SVG_COMMA
+                 << staffRect.x() + position.x() + _omrCoordinateOffsetX << SVG_COMMA
+                 << staffRect.y() + staff->yOffset() + position.y() + _omrCoordinateOffsetY << SVG_COMMA
+                 << staffRect.width() << SVG_COMMA << staffRect.height();
+    }
+    stream() << "\"></g>" << Qt::endl;
 }
 
 void SvgPaintEngine::drawPixmap(const QRectF& r, const QPixmap& pm,

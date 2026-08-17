@@ -46,6 +46,55 @@ def _staff_lines(attributes: dict[str, str]) -> list[dict[str, int | float]] | N
     return result
 
 
+def _rect(attributes: dict[str, str], key: str) -> dict[str, int | float] | None:
+    value = attributes.get(key)
+    if value is None:
+        return None
+    values = value.split()
+    if len(values) != 4:
+        raise ValueError(f"invalid rectangle in {key}: {value!r}")
+    return dict(zip(("x", "y", "width", "height"), map(_number, values)))
+
+
+def _collision_shape(attributes: dict[str, str]) -> list[dict] | None:
+    value = attributes.get("data-omr-collision-shape")
+    if value is None:
+        return None
+    if not value:
+        return []
+    result = []
+    for encoded_rect in value.split(";"):
+        values = encoded_rect.split(",")
+        if len(values) != 5:
+            raise ValueError(f"invalid collision rectangle: {encoded_rect!r}")
+        result.append(
+            {
+                **dict(zip(("x", "y", "width", "height"), map(_number, values[:4]))),
+                "ignore_for_layout": values[4] == "1",
+            }
+        )
+    return result
+
+
+def _system_staves(attributes: dict[str, str]) -> list[dict]:
+    value = attributes.get("data-omr-staves", "")
+    if not value:
+        return []
+    result = []
+    for encoded_staff in value.split(";"):
+        values = encoded_staff.split(",")
+        if len(values) != 6:
+            raise ValueError(f"invalid system staff: {encoded_staff!r}")
+        result.append(
+            {
+                "staff_index": _number(values[0]),
+                "visible": values[1] == "1",
+                **dict(zip(("x", "y", "width", "height"), map(_number, values[2:]))),
+            }
+        )
+    return result
+
+
 def extract_labels(svg_path: Path) -> dict:
     root = ET.parse(svg_path).getroot()
     if _local_name(root.tag) != "svg":
@@ -92,6 +141,11 @@ def extract_labels(svg_path: Path) -> dict:
                 "track": _optional_number(group.attrib, "data-omr-track"),
                 "voice": _optional_number(group.attrib, "data-omr-voice"),
                 "bbox": dict(zip(("x", "y", "width", "height"), map(_number, bbox_values))),
+                "layout_bbox": dict(zip(("x", "y", "width", "height"), map(_number, bbox_values))),
+                "collision_bbox": _rect(group.attrib, "data-omr-collision-bbox"),
+                "collision_shape": _collision_shape(group.attrib),
+                "system": _optional_number(group.attrib, "data-omr-system"),
+                "measure": _optional_number(group.attrib, "data-omr-measure"),
                 "staff_lines": _staff_lines(group.attrib),
                 "staff_line_width": _optional_number(group.attrib, "data-omr-staff-line-width"),
                 "barline": (
@@ -109,6 +163,27 @@ def extract_labels(svg_path: Path) -> dict:
         )
 
     labels.sort(key=lambda label: label["render_index"])
+
+    systems = []
+    for group in root.iter(f"{{{SVG_NS}}}g"):
+        if "mscore-omr-system" not in group.attrib.get("class", "").split():
+            continue
+        systems.append(
+            {
+                "system_id": group.attrib["id"],
+                "page_index": _number(group.attrib["data-omr-page"]),
+                "page_system_index": _number(group.attrib["data-omr-page-system-index"]),
+                "score_system_index": _number(group.attrib["data-omr-score-system-index"]),
+                "layout_bbox": _rect(group.attrib, "data-omr-bbox"),
+                "full_bbox": _rect(group.attrib, "data-omr-full-bbox"),
+                "start_tick": _optional_number(group.attrib, "data-omr-start-tick"),
+                "end_tick": _optional_number(group.attrib, "data-omr-end-tick"),
+                "first_measure": _optional_number(group.attrib, "data-omr-first-measure"),
+                "last_measure": _optional_number(group.attrib, "data-omr-last-measure"),
+                "staves": _system_staves(group.attrib),
+            }
+        )
+    systems.sort(key=lambda system: system["page_system_index"])
     return {
         "schema": metadata.attrib.get("data-schema"),
         "schema_version": metadata.attrib.get("data-version"),
@@ -118,7 +193,10 @@ def extract_labels(svg_path: Path) -> dict:
             "view_box": [_number(value) for value in root.attrib.get("viewBox", "").split()],
             "width": root.attrib.get("width"),
             "height": root.attrib.get("height"),
+            "source_page_bbox": _rect(metadata.attrib, "data-source-page-bbox"),
+            "exported_page_bbox": _rect(metadata.attrib, "data-exported-page-bbox"),
         },
+        "systems": systems,
         "elements": labels,
     }
 

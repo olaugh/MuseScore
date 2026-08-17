@@ -94,7 +94,8 @@ Ret SvgWriter::write(INotationPtr notation, io::IODevice& destinationDevice, con
 
     const int TRIM_MARGIN_SIZE = configuration()->trimMarginPixelSize();
 
-    RectF pageRect = page->pageBoundingRect();
+    const RectF sourcePageRect = page->pageBoundingRect();
+    RectF pageRect = sourcePageRect;
     if (TRIM_MARGIN_SIZE >= 0) {
         pageRect = page->tbbox().adjusted(-TRIM_MARGIN_SIZE, -TRIM_MARGIN_SIZE, TRIM_MARGIN_SIZE, TRIM_MARGIN_SIZE);
     }
@@ -103,18 +104,27 @@ Ret SvgWriter::write(INotationPtr notation, io::IODevice& destinationDevice, con
     qreal height = pageRect.height();
     printer.setSize(QSize(width, height));
     printer.setViewBox(QRectF(0, 0, width, height));
+    printer.setOmrCoordinateOffset(-pageRect.x(), -pageRect.y());
+    printer.setOmrPageRects(sourcePageRect.x(), sourcePageRect.y(), sourcePageRect.width(), sourcePageRect.height(),
+                            pageRect.x(), pageRect.y(), pageRect.width(), pageRect.height());
 
     muse::draw::Painter painter(&printer, "svgwriter");
     painter.setAntialiasing(true);
     if (TRIM_MARGIN_SIZE >= 0) {
         painter.translate(-pageRect.topLeft());
-        printer.setOmrCoordinateOffset(-pageRect.x(), -pageRect.y());
     }
 
     const bool TRANSPARENT_BACKGROUND = muse::value(options, OptionKey::TRANSPARENT_BACKGROUND,
                                                     Val(configuration()->exportSvgWithTransparentBackground())).toBool();
     if (!TRANSPARENT_BACKGROUND) {
         painter.fillRect(pageRect, muse::draw::Color::WHITE);
+    }
+
+    for (size_t pageSystemIndex = 0; pageSystemIndex < page->systems().size(); ++pageSystemIndex) {
+        const mu::engraving::System* system = page->systems().at(pageSystemIndex);
+        const auto systemIt = std::find(score->systems().cbegin(), score->systems().cend(), system);
+        const size_t scoreSystemIndex = static_cast<size_t>(std::distance(score->systems().cbegin(), systemIt));
+        printer.addOmrSystem(system, pageSystemIndex, scoreSystemIndex);
     }
 
     engraving::rendering::PaintOptions eopt;

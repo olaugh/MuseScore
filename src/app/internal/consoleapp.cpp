@@ -24,6 +24,9 @@
 
 #include <QCoreApplication>
 
+#include <chrono>
+#include <thread>
+
 #include "modularity/ioc.h"
 #include "audioplugins/iregisteraudiopluginsscenario.h"
 
@@ -207,6 +210,9 @@ int MuseScoreConsoleApp::processConverter(const MuseScoreCmdOptions::ConverterTa
     }
 
     converter::OpenParams openParams;
+    // OMR SVG conversion never plays the score. Avoid constructing per-score
+    // playback state while preserving it for ordinary audio/video exports.
+    openParams.disablePlayback = imagesExportConfiguration()->exportSvgWithOmrLabels();
     openParams.stylePath = task.params[MuseScoreCmdOptions::ParamKey::StylePath].toString();
     openParams.forceMode = task.params[MuseScoreCmdOptions::ParamKey::ForceMode].toBool();
     openParams.unrollRepeats = task.params[MuseScoreCmdOptions::ParamKey::UnrollRepeats].toBool();
@@ -257,6 +263,19 @@ int MuseScoreConsoleApp::processConverter(const MuseScoreCmdOptions::ConverterTa
 
     if (!ret) {
         LOGE() << "failed convert, error: " << ret.toString();
+    }
+
+    if (imagesExportConfiguration()->exportSvgWithOmrLabels() && startAudioController()
+        && !startAudioController()->isAudioStarted()) {
+        // The console audio engine starts asynchronously even though an OMR SVG
+        // export never uses it. Do not let app teardown overtake that startup:
+        // the normal module shutdown path is safe once startup has completed.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!startAudioController()->isAudioStarted() && std::chrono::steady_clock::now() < deadline) {
+            QCoreApplication::processEvents();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        startAudioController()->stopAudioProcessing();
     }
 
     return ret.code();

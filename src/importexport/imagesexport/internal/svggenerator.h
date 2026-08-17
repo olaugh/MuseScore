@@ -32,6 +32,7 @@
 
 namespace mu::engraving {
 class EngravingItem;
+class System;
 }
 
 class SvgGeneratorPrivate;
@@ -90,6 +91,9 @@ public:
     void setOmrLabelsEnabled(bool enabled);
     void setOmrPageIndex(size_t pageIndex);
     void setOmrCoordinateOffset(qreal x, qreal y);
+    void setOmrPageRects(qreal sourceX, qreal sourceY, qreal sourceWidth, qreal sourceHeight,
+                         qreal exportedX, qreal exportedY, qreal exportedWidth, qreal exportedHeight);
+    void addOmrSystem(const mu::engraving::System* system, size_t pageSystemIndex, size_t scoreSystemIndex);
 
     void setReplaceClipPathWithMask(bool v);
 
