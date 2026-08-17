@@ -93,6 +93,7 @@ public:
     void setOmrCoordinateOffset(qreal x, qreal y);
     void setOmrPageRects(qreal sourceX, qreal sourceY, qreal sourceWidth, qreal sourceHeight,
                          qreal exportedX, qreal exportedY, qreal exportedWidth, qreal exportedHeight);
+    void setOmrSpatium(qreal spatium);
     void addOmrSystem(const mu::engraving::System* system, size_t pageSystemIndex, size_t scoreSystemIndex);
 
     void setReplaceClipPathWithMask(bool v);

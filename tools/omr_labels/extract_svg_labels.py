@@ -131,6 +131,7 @@ def extract_labels(svg_path: Path) -> dict:
         labels.append(
             {
                 "render_id": render_id,
+                "object_id": group.attrib.get("data-omr-object-id"),
                 "source_id": group.attrib.get("data-omr-source-id"),
                 "type": group.attrib["data-omr-type"],
                 "subtype": _optional_number(group.attrib, "data-omr-subtype"),
@@ -138,6 +139,9 @@ def extract_labels(svg_path: Path) -> dict:
                 "render_index": _number(group.attrib["data-omr-render-index"]),
                 "tick": _optional_number(group.attrib, "data-omr-tick"),
                 "staff": _optional_number(group.attrib, "data-omr-staff"),
+                "logical_staff": _optional_number(group.attrib, "data-omr-logical-staff"),
+                "painted_staff": _optional_number(group.attrib, "data-omr-painted-staff"),
+                "staff_move": _optional_number(group.attrib, "data-omr-staff-move"),
                 "track": _optional_number(group.attrib, "data-omr-track"),
                 "voice": _optional_number(group.attrib, "data-omr-voice"),
                 "bbox": dict(zip(("x", "y", "width", "height"), map(_number, bbox_values))),
@@ -146,6 +150,9 @@ def extract_labels(svg_path: Path) -> dict:
                 "collision_shape": _collision_shape(group.attrib),
                 "system": _optional_number(group.attrib, "data-omr-system"),
                 "measure": _optional_number(group.attrib, "data-omr-measure"),
+                "note_staff_position": _optional_number(group.attrib, "data-omr-note-staff-position"),
+                "owner_source_id": group.attrib.get("data-omr-owner-source-id"),
+                "owner_object_id": group.attrib.get("data-omr-owner-object-id"),
                 "staff_lines": _staff_lines(group.attrib),
                 "staff_line_width": _optional_number(group.attrib, "data-omr-staff-line-width"),
                 "barline": (
@@ -176,6 +183,13 @@ def extract_labels(svg_path: Path) -> dict:
                 "score_system_index": _number(group.attrib["data-omr-score-system-index"]),
                 "layout_bbox": _rect(group.attrib, "data-omr-bbox"),
                 "full_bbox": _rect(group.attrib, "data-omr-full-bbox"),
+                "staff_core_bbox": _rect(group.attrib, "data-omr-staff-core-bbox"),
+                "staff_line_left_x": _optional_number(group.attrib, "data-omr-staff-line-left-x"),
+                "staff_line_right_x": _optional_number(group.attrib, "data-omr-staff-line-right-x"),
+                "bracket_left_x": _optional_number(group.attrib, "data-omr-bracket-left-x"),
+                "brace_x": _optional_number(group.attrib, "data-omr-brace-x"),
+                "initial_barline_x": _optional_number(group.attrib, "data-omr-initial-barline-x"),
+                "terminal_barline_x": _optional_number(group.attrib, "data-omr-terminal-barline-x"),
                 "start_tick": _optional_number(group.attrib, "data-omr-start-tick"),
                 "end_tick": _optional_number(group.attrib, "data-omr-end-tick"),
                 "first_measure": _optional_number(group.attrib, "data-omr-first-measure"),
@@ -184,6 +198,25 @@ def extract_labels(svg_path: Path) -> dict:
             }
         )
     systems.sort(key=lambda system: system["page_system_index"])
+
+    measures = []
+    for group in root.iter(f"{{{SVG_NS}}}g"):
+        if "mscore-omr-measure" not in group.attrib.get("class", "").split():
+            continue
+        measures.append(
+            {
+                "measure_id": group.attrib["id"],
+                "page_index": _number(group.attrib["data-omr-page"]),
+                "page_system_index": _number(group.attrib["data-omr-system"]),
+                "score_measure_index": _number(group.attrib["data-omr-measure"]),
+                "start_tick": _number(group.attrib["data-omr-start-tick"]),
+                "end_tick": _number(group.attrib["data-omr-end-tick"]),
+                "end_barline_type": _number(group.attrib["data-omr-end-barline-type"]),
+                "staff_core_bbox": _rect(group.attrib, "data-omr-staff-core-bbox"),
+                "staves": _system_staves(group.attrib),
+            }
+        )
+    measures.sort(key=lambda measure: measure["score_measure_index"])
     return {
         "schema": metadata.attrib.get("data-schema"),
         "schema_version": metadata.attrib.get("data-version"),
@@ -195,8 +228,12 @@ def extract_labels(svg_path: Path) -> dict:
             "height": root.attrib.get("height"),
             "source_page_bbox": _rect(metadata.attrib, "data-source-page-bbox"),
             "exported_page_bbox": _rect(metadata.attrib, "data-exported-page-bbox"),
+            "units": metadata.attrib.get("data-units"),
+            "units_per_mm": _optional_number(metadata.attrib, "data-units-per-mm"),
+            "spatium": _optional_number(metadata.attrib, "data-spatium"),
         },
         "systems": systems,
+        "measures": measures,
         "elements": labels,
     }
 

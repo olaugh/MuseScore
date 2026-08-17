@@ -107,6 +107,7 @@ Ret SvgWriter::write(INotationPtr notation, io::IODevice& destinationDevice, con
     printer.setOmrCoordinateOffset(-pageRect.x(), -pageRect.y());
     printer.setOmrPageRects(sourcePageRect.x(), sourcePageRect.y(), sourcePageRect.width(), sourcePageRect.height(),
                             pageRect.x(), pageRect.y(), pageRect.width(), pageRect.height());
+    printer.setOmrSpatium(score->style().spatium());
 
     muse::draw::Painter painter(&printer, "svgwriter");
     painter.setAntialiasing(true);
