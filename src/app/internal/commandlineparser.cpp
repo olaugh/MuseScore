@@ -87,6 +87,8 @@ void CommandLineParser::init()
 
     // Converter mode
     m_parser.addOption(QCommandLineOption({ "r", "image-resolution" }, "Set output resolution for image export", "DPI"));
+    m_parser.addOption(QCommandLineOption("omr-labels",
+                                          "Use with '-o <file>.svg' to embed final-render OMR element labels"));
     m_parser.addOption(QCommandLineOption({ "o", "export-to" }, "Export to 'file'. Format depends on file's extension", "file"));
     m_parser.addOption(QCommandLineOption({ "j", "job" }, "Process a conversion job", "file"));
     m_parser.addOption(QCommandLineOption("extension", "Use extension to process a conversion job", "uri"));
@@ -309,6 +311,8 @@ void CommandLineParser::parse(int argc, char** argv)
             LOGE() << "Option: -r not recognized DPI value: " << m_parser.value("r");
         }
     }
+
+    m_options->exportImage.omrLabelsEnabled = m_parser.isSet("omr-labels");
 
     if (m_parser.isSet("o")) {
         m_options->runMode = IApplication::RunMode::ConsoleApp;

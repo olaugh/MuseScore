@@ -84,6 +84,8 @@ Ret SvgWriter::write(INotationPtr notation, io::IODevice& destinationDevice, con
     buf.open(QIODevice::WriteOnly);
 
     SvgGenerator printer;
+    printer.setOmrLabelsEnabled(configuration()->exportSvgWithOmrLabels());
+    printer.setOmrPageIndex(PAGE_NUMBER);
     QString title(score->name());
     printer.setTitle(pages.size() > 1 ? QString("%1 (%2)").arg(title).arg(PAGE_NUMBER + 1) : title);
     printer.setOutputDevice(&buf);
@@ -106,6 +108,7 @@ Ret SvgWriter::write(INotationPtr notation, io::IODevice& destinationDevice, con
     painter.setAntialiasing(true);
     if (TRIM_MARGIN_SIZE >= 0) {
         painter.translate(-pageRect.topLeft());
+        printer.setOmrCoordinateOffset(-pageRect.x(), -pageRect.y());
     }
 
     const bool TRANSPARENT_BACKGROUND = muse::value(options, OptionKey::TRANSPARENT_BACKGROUND,

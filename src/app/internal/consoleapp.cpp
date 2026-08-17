@@ -118,6 +118,7 @@ void MuseScoreConsoleApp::applyCommandLineOptions(const std::shared_ptr<muse::Cm
 #ifdef MUE_BUILD_IMPEXP_IMAGESEXPORT_MODULE
     imagesExportConfiguration()->setTrimMarginPixelSize(options->exportImage.trimMarginPixelSize);
     imagesExportConfiguration()->setExportPngDpiResolutionOverride(options->exportImage.pngDpiResolution);
+    imagesExportConfiguration()->setExportSvgWithOmrLabels(options->exportImage.omrLabelsEnabled);
 #endif
 
 #ifdef MUE_BUILD_IMPEXP_VIDEOEXPORT_MODULE

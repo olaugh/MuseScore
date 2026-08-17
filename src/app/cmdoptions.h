@@ -60,6 +60,7 @@ struct MuseScoreCmdOptions : public muse::CmdOptions {
     struct {
         std::optional<int> trimMarginPixelSize;
         std::optional<float> pngDpiResolution;
+        bool omrLabelsEnabled = false;
     } exportImage;
 
     struct {

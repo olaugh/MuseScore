@@ -53,6 +53,8 @@ public:
     void setExportSvgWithTransparentBackground(bool transparent) override;
     bool exportSvgWithIllustratorCompat() const override;
     void setExportSvgWithIllustratorCompat(bool compat) override;
+    bool exportSvgWithOmrLabels() const override;
+    void setExportSvgWithOmrLabels(bool enabled) override;
 
     int trimMarginPixelSize() const override;
     void setTrimMarginPixelSize(std::optional<int> pixelSize) override;
@@ -60,6 +62,7 @@ public:
 private:
     std::optional<int> m_trimMarginPixelSize;
     std::optional<float> m_customExportPngDpiOverride;
+    bool m_exportSvgWithOmrLabels = false;
 };
 }
 

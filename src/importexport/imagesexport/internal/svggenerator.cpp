@@ -33,9 +33,11 @@
 #include "svggenerator.h"
 #include "types/bytearray.h"
 #include "engraving/dom/engravingitem.h"
+#include "engraving/dom/barline.h"
 #include "engraving/dom/image.h"
 #include "engraving/dom/imageStore.h"
 #include "engraving/dom/mscore.h"
+#include "engraving/dom/stafflines.h"
 
 #include "modularity/ioc.h"
 #include "global/iapplication.h"
@@ -243,6 +245,12 @@ private:
 protected:
 // The mu::engraving::EngravingItem being generated right now
     const mu::engraving::EngravingItem* _element = NULL;
+    bool _omrLabelsEnabled = false;
+    bool _omrGroupOpen = false;
+    size_t _omrPageIndex = 0;
+    size_t _omrRenderIndex = 0;
+    qreal _omrCoordinateOffsetX = 0.0;
+    qreal _omrCoordinateOffsetY = 0.0;
 
     void writeImage(const QRectF& r, const QByteArray& imageData, const QString& mimeFormat);
 
@@ -342,6 +350,15 @@ public:
 
     bool begin(QPaintDevice* device) override;
     bool end() override;
+
+    void setElement(const mu::engraving::EngravingItem* element);
+    void setOmrLabelsEnabled(bool enabled) { _omrLabelsEnabled = enabled; }
+    void setOmrPageIndex(size_t pageIndex) { _omrPageIndex = pageIndex; }
+    void setOmrCoordinateOffset(qreal x, qreal y)
+    {
+        _omrCoordinateOffsetX = x;
+        _omrCoordinateOffsetY = y;
+    }
 
     void updateState(const QPaintEngineState& state) override;
     void popGroup();
@@ -1033,7 +1050,22 @@ int SvgGenerator::metric(QPaintDevice::PaintDeviceMetric metric) const
 */
 void SvgGenerator::setElement(const mu::engraving::EngravingItem* e)
 {
-    static_cast<SvgPaintEngine*>(paintEngine())->_element = e;
+    static_cast<SvgPaintEngine*>(paintEngine())->setElement(e);
+}
+
+void SvgGenerator::setOmrLabelsEnabled(bool enabled)
+{
+    static_cast<SvgPaintEngine*>(paintEngine())->setOmrLabelsEnabled(enabled);
+}
+
+void SvgGenerator::setOmrPageIndex(size_t pageIndex)
+{
+    static_cast<SvgPaintEngine*>(paintEngine())->setOmrPageIndex(pageIndex);
+}
+
+void SvgGenerator::setOmrCoordinateOffset(qreal x, qreal y)
+{
+    static_cast<SvgPaintEngine*>(paintEngine())->setOmrCoordinateOffset(x, y);
 }
 
 void SvgGenerator::setReplaceClipPathWithMask(bool v)
@@ -1095,12 +1127,23 @@ bool SvgPaintEngine::begin(QPaintDevice*)
 
     // Point the stream at the body string, for other functions to populate
     d->stream->setString(&d->body);
+    if (_omrLabelsEnabled) {
+        stream() << "<metadata id=\"musescore-omr-labels\""
+                 << " data-schema=\"org.musescore.omr.svg-labels\""
+                 << " data-version=\"0.1\""
+                 << " data-page-index=\"" << _omrPageIndex << "\"/>" << Qt::endl;
+    }
     return true;
 }
 
 bool SvgPaintEngine::end()
 {
     Q_D(SvgPaintEngine);
+
+    if (_omrGroupOpen) {
+        stream() << "</g>" << Qt::endl;
+        _omrGroupOpen = false;
+    }
 
 // <defs> is currently empty
 //    d->stream->setString(&d->defs);
@@ -1118,6 +1161,78 @@ bool SvgPaintEngine::end()
 
     delete d->stream;
     return true;
+}
+
+void SvgPaintEngine::setElement(const mu::engraving::EngravingItem* element)
+{
+    if (_omrGroupOpen) {
+        stream() << "</g>" << Qt::endl;
+        _omrGroupOpen = false;
+    }
+
+    _element = element;
+    if (!_omrLabelsEnabled || !_element) {
+        return;
+    }
+
+    const QString typeName = QString::fromUtf8(_element->typeName()).toHtmlEscaped();
+    auto bbox = _element->pageBoundingRect();
+    bbox.translate(_omrCoordinateOffsetX, _omrCoordinateOffsetY);
+    const QString renderId = QString("mscore-p%1-r%2")
+                             .arg(static_cast<qulonglong>(_omrPageIndex))
+                             .arg(static_cast<qulonglong>(_omrRenderIndex++));
+
+    stream() << "<g id=\"" << renderId << "\""
+             << " class=\"mscore-omr-element " << typeName << "\""
+             << " data-omr-type=\"" << typeName << "\""
+             << " data-omr-page=\"" << _omrPageIndex << "\""
+             << " data-omr-render-index=\"" << (_omrRenderIndex - 1) << "\""
+             << " data-omr-subtype=\"" << _element->subtype() << "\""
+             << " data-omr-tick=\"" << _element->tick().ticks() << "\""
+             << " data-omr-bbox=\"" << bbox.x() << SVG_SPACE << bbox.y() << SVG_SPACE
+             << bbox.width() << SVG_SPACE << bbox.height() << "\"";
+
+    if (_element->hasStaff()) {
+        stream() << " data-omr-staff=\"" << _element->staffIdx() << "\""
+                 << " data-omr-track=\"" << _element->track() << "\""
+                 << " data-omr-voice=\"" << static_cast<int>(_element->voice()) << "\"";
+    }
+
+    if (_element->score()) {
+        const mu::engraving::EID eid = _element->eid();
+        if (eid.isValid()) {
+            stream() << " data-omr-source-id=\""
+                     << QString::fromStdString(eid.toStdString()).toHtmlEscaped() << "\"";
+        }
+    }
+
+    if (_element->isStaffLines()) {
+        const mu::engraving::StaffLines* staffLines = mu::engraving::toStaffLines(_element);
+        const auto origin = staffLines->pagePos();
+        stream() << " data-omr-staff-line-width=\"" << staffLines->lw() << "\""
+                 << " data-omr-staff-lines=\"";
+        bool first = true;
+        for (const auto& line : staffLines->lines()) {
+            if (!first) {
+                stream() << ";";
+            }
+            first = false;
+            stream() << line.p1().x() + origin.x() + _omrCoordinateOffsetX << SVG_COMMA
+                     << line.p1().y() + origin.y() + _omrCoordinateOffsetY << SVG_COMMA
+                     << line.p2().x() + origin.x() + _omrCoordinateOffsetX << SVG_COMMA
+                     << line.p2().y() + origin.y() + _omrCoordinateOffsetY;
+        }
+        stream() << "\"";
+    } else if (_element->isBarLine()) {
+        const mu::engraving::BarLine* barLine = mu::engraving::toBarLine(_element);
+        stream() << " data-omr-barline-type=\"" << static_cast<int>(barLine->barLineType()) << "\""
+                 << " data-omr-barline-span-staff=\"" << (barLine->spanStaff() ? 1 : 0) << "\""
+                 << " data-omr-barline-span-from=\"" << barLine->spanFrom() << "\""
+                 << " data-omr-barline-span-to=\"" << barLine->spanTo() << "\"";
+    }
+
+    stream() << ">" << Qt::endl;
+    _omrGroupOpen = true;
 }
 
 void SvgPaintEngine::drawPixmap(const QRectF& r, const QPixmap& pm,

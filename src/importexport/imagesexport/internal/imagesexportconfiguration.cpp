@@ -135,6 +135,16 @@ void ImagesExportConfiguration::setExportSvgWithIllustratorCompat(bool compat)
     settings()->setSharedValue(EXPORT_SVG_ILLUSTRATOR_COMPAT, Val(compat));
 }
 
+bool ImagesExportConfiguration::exportSvgWithOmrLabels() const
+{
+    return m_exportSvgWithOmrLabels;
+}
+
+void ImagesExportConfiguration::setExportSvgWithOmrLabels(bool enabled)
+{
+    m_exportSvgWithOmrLabels = enabled;
+}
+
 int ImagesExportConfiguration::trimMarginPixelSize() const
 {
     return m_trimMarginPixelSize ? m_trimMarginPixelSize.value() : -1;

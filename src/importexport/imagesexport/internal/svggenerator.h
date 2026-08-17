@@ -87,6 +87,10 @@ public:
 
     void setElement(const mu::engraving::EngravingItem* e);
 
+    void setOmrLabelsEnabled(bool enabled);
+    void setOmrPageIndex(size_t pageIndex);
+    void setOmrCoordinateOffset(qreal x, qreal y);
+
     void setReplaceClipPathWithMask(bool v);
 
 protected:

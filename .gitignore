@@ -92,6 +92,7 @@ CMakeUserPresets.json
 # Compile commands json
 compile_commands.json
 .cache
+/build.omr/
 
 # QML language server
 **/.qmlls.ini
